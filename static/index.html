@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Cohort — Interview Agent</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #131722; --border: #232838; --text: #e8ebf3;
+    --muted: #8b93a7; --accent: #6c8cff; --accent2: #38d996; --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #1a2035, var(--bg)); color: var(--text);
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 24px 16px 60px;
+  }
+  header { text-align: center; margin-bottom: 20px; }
+  header h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.3px; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  .setup, .chat-wrap {
+    width: 100%; max-width: 640px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px; margin-top: 14px;
+  }
+  select, button {
+    font-family: inherit; font-size: 14px; border-radius: 9px; border: 1px solid var(--border);
+    padding: 10px 14px; background: #1a1f2e; color: var(--text);
+  }
+  select { width: 100%; margin-bottom: 12px; }
+  button { cursor: pointer; background: var(--accent); border: none; color: #fff; font-weight: 600; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  #messages { display: flex; flex-direction: column; gap: 10px; max-height: 55vh; overflow-y: auto; padding: 4px 2px; }
+  .msg { padding: 10px 13px; border-radius: 12px; font-size: 14px; line-height: 1.45; max-width: 85%; white-space: pre-wrap; }
+  .interviewer { background: #1a2035; align-self: flex-start; border: 1px solid var(--border); }
+  .candidate { background: var(--accent); align-self: flex-end; color: #fff; }
+  .composer { display: flex; gap: 8px; margin-top: 14px; }
+  .composer input { flex: 1; font-family: inherit; font-size: 14px; padding: 11px 14px; border-radius: 9px;
+    border: 1px solid var(--border); background: #1a1f2e; color: var(--text); }
+  .badge { display: inline-block; font-size: 11px; padding: 3px 8px; border-radius: 999px; background: #1a2035;
+    border: 1px solid var(--border); color: var(--muted); margin-bottom: 10px; }
+  .feedback { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; }
+  .feedback h3 { font-size: 14px; margin: 14px 0 6px; color: var(--accent2); }
+  .feedback ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text); }
+  .feedback ul.gaps li { color: var(--danger); }
+  .hidden { display: none; }
+  .muted { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>AI Cohort · Interview Agent</h1>
+    <p>Personalized technical interview, driven by the candidate's actual learning signals</p>
+  </header>
+
+  <div class="setup" id="setup">
+    <div class="badge">Step 1 — pick a candidate</div>
+    <select id="candidateSelect"><option>Loading candidates…</option></select>
+    <button id="startBtn" style="width:100%">Start Interview</button>
+  </div>
+
+  <div class="chat-wrap hidden" id="chatWrap">
+    <div id="messages"></div>
+    <div class="composer" id="composer">
+      <input id="answerInput" type="text" placeholder="Type your answer…" />
+      <button id="sendBtn">Send</button>
+    </div>
+    <div id="feedbackBlock" class="feedback hidden"></div>
+    <p class="muted" id="statusLine"></p>
+  </div>
+
+<script>
+const API = "/api/interview";
+let sessionId = null;
+
+const setup = document.getElementById("setup");
+const chatWrap = document.getElementById("chatWrap");
+const candidateSelect = document.getElementById("candidateSelect");
+const startBtn = document.getElementById("startBtn");
+const messagesEl = document.getElementById("messages");
+const answerInput = document.getElementById("answerInput");
+const sendBtn = document.getElementById("sendBtn");
+const composer = document.getElementById("composer");
+const feedbackBlock = document.getElementById("feedbackBlock");
+const statusLine = document.getElementById("statusLine");
+
+function addMessage(role, text) {
+  const div = document.createElement("div");
+  div.className = "msg " + (role === "interviewer" ? "interviewer" : "candidate");
+  div.textContent = text;
+  messagesEl.appendChild(div);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+async function loadCandidates() {
+  const res = await fetch("/api/demo-candidates");
+  const list = await res.json();
+  candidateSelect.innerHTML = list.map(c => `<option value="${c.id}">${c.name} — ${c.role}</option>`).join("");
+}
+loadCandidates();
+
+startBtn.addEventListener("click", async () => {
+  const candidateId = candidateSelect.value;
+  startBtn.disabled = true;
+  startBtn.textContent = "Starting…";
+
+  const candRes = await fetch(`/api/demo-candidates/${candidateId}`);
+  const candidate = await candRes.json();
+
+  sessionId = crypto.randomUUID();
+
+  const res = await fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId, candidate }),
+  });
+  const data = await res.json();
+
+  setup.classList.add("hidden");
+  chatWrap.classList.remove("hidden");
+  addMessage("interviewer", data.reply);
+  statusLine.textContent = "Interview in progress…";
+});
+
+async function sendAnswer() {
+  const message = answerInput.value.trim();
+  if (!message) return;
+  addMessage("candidate", message);
+  answerInput.value = "";
+  sendBtn.disabled = true;
+
+  const res = await fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId, message }),
+  });
+  const data = await res.json();
+
+  addMessage("interviewer", data.reply);
+  sendBtn.disabled = false;
+
+  if (data.done) {
+    composer.classList.add("hidden");
+    statusLine.textContent = "Interview complete.";
+    renderFeedback(data.feedback);
+  }
+}
+
+sendBtn.addEventListener("click", sendAnswer);
+answerInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendAnswer(); });
+
+function renderFeedback(fb) {
+  if (!fb) return;
+  feedbackBlock.classList.remove("hidden");
+  feedbackBlock.innerHTML = `
+    <h3>Summary</h3><p>${fb.summary}</p>
+    <h3>Strengths</h3><ul>${fb.strengths.map(s => `<li>${s}</li>`).join("")}</ul>
+    <h3>Gaps</h3><ul class="gaps">${fb.gaps.map(s => `<li>${s}</li>`).join("")}</ul>
+    <h3>Next Steps</h3><ul>${fb.next.map(s => `<li>${s}</li>`).join("")}</ul>
+  `;
+}
+</script>
+</body>
+</html>
